@@ -14,13 +14,13 @@ $deviceType = 'desktop';
 // Set your domain to check
 $searchedDomain = 'wikipedia.org';
 
-// Set your api-key
+// Set your api-key (or export HASDATA_API_KEY)
 $headers = array(
-    'x-api-key' => 'YOUR-API-KEY',
+    'x-api-key' => getenv('HASDATA_API_KEY') ?: 'YOUR-API-KEY',
 );
 
 $url = sprintf(
-    'https://api.hasdata.com/scrape/google?location=%s&q=%s&filter=%d&domain=%s&gl=%s&hl=%s&deviceType=%s',
+    'https://api.hasdata.com/scrape/google/serp?location=%s&q=%s&filter=%d&domain=%s&gl=%s&hl=%s&deviceType=%s',
     rawurlencode($location),
     rawurlencode($query),
     $filter,
@@ -40,6 +40,9 @@ if (!is_array($data) || empty($data)) {
 }
 
 if (isset($data['organicResults']) && is_array($data['organicResults']) && !empty($data['organicResults'])) {
+    $columns = array('position', 'domain', 'keyword', 'link', 'title', 'displayedLink', 'source', 'snippet',
+                     'googleUrl', 'serpHtml', 'date');
+    $meta = $data['requestMetadata'] ?? array();
     $result = array();
     foreach ($data['organicResults'] as $item) {
         if (isset($item['link']) && strpos($item['link'], $searchedDomain) !== false) {
@@ -48,15 +51,26 @@ if (isset($data['organicResults']) && is_array($data['organicResults']) && !empt
                 'domain' => $searchedDomain,
                 'keyword'=> $query,
                 'link' => $item['link'],
-                'title' => $item['title'],
-                'displayedLink' => $item['displayedLink'],
-                'source' => $item['source'],
-                'snippet' => $item['snippet'],
-                'googleUrl' => $data['requestMetadata']['googleUrl'],
-                'googleHtmlFile' => $data['requestMetadata']['googleHtmlFile'],
+                'title' => $item['title'] ?? '',
+                'displayedLink' => $item['displayedLink'] ?? '',
+                'source' => $item['source'] ?? '',
+                'snippet' => $item['snippet'] ?? '',
+                'googleUrl' => $meta['url'] ?? '',
+                'serpHtml' => $meta['html'] ?? '',
                 'date' => date('Y-m-d H:i:s'),
             );
         }
+    }
+    // Not ranking is a result too: keep a row for the date so the history has no gaps
+    if (empty($result)) {
+        $result[] = array_merge(array_fill_keys($columns, ''), array(
+            'position' => 'not in top results',
+            'domain' => $searchedDomain,
+            'keyword' => $query,
+            'googleUrl' => $meta['url'] ?? '',
+            'serpHtml' => $meta['html'] ?? '',
+            'date' => date('Y-m-d H:i:s'),
+        ));
     }
     $csvFilePath = 'rank_checker.csv';
     $fileExists = file_exists($csvFilePath);
@@ -64,7 +78,7 @@ if (isset($data['organicResults']) && is_array($data['organicResults']) && !empt
     $file = fopen($csvFilePath, 'a');
 
     if (!$fileExists || filesize($csvFilePath) == 0) {
-        fputcsv($file, array_keys($result[0]));
+        fputcsv($file, $columns);
     }
 
     foreach ($result as $row) {

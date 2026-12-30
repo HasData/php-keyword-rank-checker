@@ -28,7 +28,6 @@ I won’t rehash that here. Just make sure you’ve got:
 
 - PHP 8.3.0 ([download it here](https://www.php.net/downloads.php))  
 - Composer 2.6.6 ([get it here](https://getcomposer.org/download/))  
-- Maven or Gradle (optional)  
 
 Or skip the hassle and use something like XAMPP to spin up a PHP dev environment fast.
 
@@ -103,14 +102,14 @@ Set the domain of the resource for which the position search will be performed:
 We also need to specify the request header to pass the unique API key that can be found in your account after registering on the HasData website:
 
     $headers = array(
-        'x-api-key' => YOUR-API-KEY',
+        'x-api-key' => getenv('HASDATA_API_KEY') ?: 'YOUR-API-KEY',
     );
     
 
 Then, assemble the request string:
 
     $url = sprintf(
-        'https://api.hasdata.com/scrape/google?location=%s&q=%s&filter=%d&domain=%s&gl=%s&hl=%s&deviceType=%s',
+        'https://api.hasdata.com/scrape/google/serp?location=%s&q=%s&filter=%d&domain=%s&gl=%s&hl=%s&deviceType=%s',
         rawurlencode($location),
         rawurlencode($query),
         $filter,
@@ -210,10 +209,12 @@ Then, open the file to add data to the end of the file. If you want the file to 
         $file = fopen($csvFilePath, 'a');
     
 
-Now let’s check if the file is empty or did not exist previously, then set the column headers:
+Now let’s check if the file is empty or did not exist previously, then set the column headers. A fixed list of columns keeps the file readable even on a day the domain isn't in the results at all:
 
+        $columns = array('position', 'domain', 'keyword', 'link', 'title', 'displayedLink', 'source', 'snippet',
+                         'googleUrl', 'serpHtml', 'date');
         if (!$fileExists || filesize($csvFilePath) == 0) {
-            fputcsv($file, array_keys($result[0]));
+            fputcsv($file, $columns);
         }
     
 
@@ -261,7 +262,7 @@ Now, let’s go to the Cron job configuration file. To do this, type the followi
 
 Then, add a new task line in the form of “frequency location-of-php-package location-of-rank-checker,” for example:
 
-    @daily /usr/bin/php /root/php_script/rank.php
+    @daily /usr/bin/php /root/php_script/rank_checker.php
     
 
 After that, save your changes and close the editor. You can later view existing tasks using the following command:
@@ -280,7 +281,7 @@ While functional, the previous version of the SERP checker does not save all the
 
 One of the most important and useful parameters we receive from the SERP API is the SERP snapshot. In our case, this is a link you can click to see what the search results looked like at the time of the position check. This is very important if you want to know, for example, the top 10 results, who was in first place, and who occupied the positions before and after your resource.
 
-The link to the SERP snapshot is located in the googleHtmlFile attribute, so let’s add some additional parameters to our $results variable:
+The link to the SERP snapshot is in `requestMetadata.html`, and the Google search address in `requestMetadata.url`, so let’s add them to our $results variable. The snapshot link opens with your API key in the `x-api-key` header or from the HasData dashboard:
 
                 $result[] = array(
                     'position' => $item['position'],
@@ -291,8 +292,8 @@ The link to the SERP snapshot is located in the googleHtmlFile attribute, so let
                     'displayedLink' => $item['displayedLink'],
                     'source' => $item['source'],
                     'snippet' => $item['snippet'],
-                    'googleUrl' => $data['requestMetadata']['googleUrl'],
-                    'googleHtmlFile' => $data['requestMetadata']['googleHtmlFile'],
+                    'googleUrl' => $data['requestMetadata']['url'] ?? '',
+                    'serpHtml' => $data['requestMetadata']['html'] ?? '',
                 );
     
 
@@ -310,8 +311,8 @@ Another useful parameter to include is the date and time. While we can collect d
                     'displayedLink' => $item['displayedLink'],
                     'source' => $item['source'],
                     'snippet' => $item['snippet'],
-                    'googleUrl' => $data['requestMetadata']['googleUrl'],
-                    'googleHtmlFile' => $data['requestMetadata']['googleHtmlFile'],
+                    'googleUrl' => $data['requestMetadata']['url'] ?? '',
+                    'serpHtml' => $data['requestMetadata']['html'] ?? '',
                     'date' => date('Y-m-d H:i:s'),
     
 
@@ -319,12 +320,11 @@ In addition to the search results, you can also access other data from the JSON 
 
         $relatedQuestions = array();
     
-        foreach ($data['relatedQuestions'] as $question) {
+        foreach ($data['relatedQuestions'] ?? array() as $question) {
             $relatedQuestions[] = array(
-                'title' => $question['title'],
-                'link' => $question['link'],
-                'source' => $question['source'],
-                'snippet' => $question['snippet'],
+                'question' => $question['question'] ?? '',
+                'title' => $question['title'] ?? '',
+                'link' => $question['link'] ?? '',
             );
         }
     
@@ -337,6 +337,6 @@ Conclusion
 
 In this article, we walked through how to build a simple rank checker in PHP using the SERP API. We covered the basics—getting the data, saving a snapshot, and pulling the current date and time.
 
-We also added the full script to thes repo, so you can see exactly how it works.
+We also added the full script to this repo, so you can see exactly how it works.
 
 The SERP API gives you more data than we used in the example. If you check the JSON structure, you’ll see you can tweak your script to grab whatever extra data you need.
